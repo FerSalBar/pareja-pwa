@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pareja · prueba push</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pareja">
+  <meta name="theme-color" content="#1f1d2b">
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
+    body { margin: 0; padding: max(16px, env(safe-area-inset-top)) 16px 32px; max-width: 520px; margin-inline: auto; }
+    h1 { font-size: 1.3rem; }
+    section { border: 1px solid #8884; border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+    h2 { font-size: 1rem; margin: 0 0 8px; }
+    input, button { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; margin: 4px 0; border-radius: 8px; }
+    input { border: 1px solid #8886; }
+    button { border: 0; background: #5b4bdb; color: #fff; }
+    button.sec { background: #8883; color: inherit; }
+    button:disabled { opacity: .5; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: .9rem; }
+    dt { opacity: .7; }
+    dd { margin: 0; }
+    #log { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
+    .hint { font-size: .85rem; opacity: .75; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Prueba de Web Push</h1>
+
+  <section>
+    <h2>Estado</h2>
+    <dl>
+      <dt>Instalada</dt><dd id="st-standalone">…</dd>
+      <dt>Push disponible</dt><dd id="st-push">…</dd>
+      <dt>Permiso</dt><dd id="st-perm">…</dd>
+      <dt>Sesión</dt><dd id="st-user">…</dd>
+      <dt>Suscrita</dt><dd id="st-sub">…</dd>
+    </dl>
+    <p class="hint" id="hint-install" hidden>En iPhone: botón Compartir → «Añadir a pantalla de inicio» y abre la app desde el icono. Sin eso Safari no ofrece push.</p>
+  </section>
+
+  <section id="sec-auth">
+    <h2>Cuenta</h2>
+    <form id="f-auth">
+      <input id="email" type="email" autocomplete="email" placeholder="Correo" required>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Contraseña (mín. 8)" minlength="8" required>
+      <button type="submit" id="b-login">Entrar</button>
+      <button type="button" class="sec" id="b-signup">Crear cuenta</button>
+    </form>
+  </section>
+
+  <section id="sec-push" hidden>
+    <h2>Notificaciones</h2>
+    <button id="b-subscribe">Activar notificaciones</button>
+    <button id="b-send-now" class="sec">Enviarme una ahora</button>
+    <button id="b-send-later" class="sec">Enviarme una en 20 s (cierra la app)</button>
+    <button id="b-logout" class="sec">Cerrar sesión</button>
+  </section>
+
+  <section>
+    <h2>Registro</h2>
+    <div id="log"></div>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
