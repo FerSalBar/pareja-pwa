@@ -1,6 +1,8 @@
-// Prueba de concepto de Web Push para la PWA del iPhone (Fase 3).
+// PWA del iPhone: cuenta, notificaciones Web Push, vinculación de pareja y
+// envío de alertas a la pareja (Edge Function `alerta`).
 // La clave publicable y la clave pública VAPID son públicas por diseño:
-// el acceso lo controlan RLS y la Edge Function.
+// el acceso lo controlan RLS y la Edge Function. No poner aquí ningún secreto:
+// este archivo se publica en un repositorio público.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const SUPABASE_URL = "https://fkuiiwlsphsdxhqegkxl.supabase.co";
@@ -38,6 +40,8 @@ async function refreshStatus() {
   $("st-user").textContent = session ? session.user.email : "sin sesión";
   $("sec-auth").hidden = !!session;
   $("sec-push").hidden = !session;
+  $("sec-salir").hidden = !session;
+  await refreshPareja(session);
 
   const sub = registration ? await registration.pushManager.getSubscription() : null;
   $("st-sub").textContent = sub ? "sí" : "no";
@@ -48,7 +52,7 @@ async function init() {
     registration = await navigator.serviceWorker.register("sw.js", { scope: "./" });
     await navigator.serviceWorker.ready;
     navigator.serviceWorker.addEventListener("message", (e) => {
-      if (e.data?.type === "push-received") log(`Push recibido en el service worker (probe ${e.data.probe})`);
+      if (e.data?.type === "push-received") log(`Push recibido: ${e.data.title ?? ""} (${(e.data.id ?? "").slice(0, 8)})`);
     });
   }
   supabase.auth.onAuthStateChange(() => refreshStatus());
@@ -116,19 +120,113 @@ $("b-subscribe").addEventListener("click", async () => {
   refreshStatus();
 });
 
-async function send(delay_s) {
-  const { data, error } = await supabase.functions.invoke("webpush-poc/send", { body: { delay_s } });
-  if (error) {
-    let detail = error.message;
-    try { detail = JSON.stringify(await error.context.json()); } catch { /* sin cuerpo */ }
-    return log(`Error al enviar: ${detail}`);
+// --- Pareja -----------------------------------------------------------------
+
+let esperando = null; // intervalo mientras un código espera a ser canjeado
+
+async function refreshPareja(session) {
+  if (!session) {
+    $("sec-vincular").hidden = true;
+    $("sec-alerta").hidden = true;
+    return;
   }
-  log(delay_s
-    ? `Programado en ${data.scheduled_in_s} s (probe ${data.probe}). Cierra la app ahora.`
-    : `Enviado (probe ${data.probe}): ${JSON.stringify(data.results)}`);
+  const { data: miembros, error } = await supabase.from("couple_members").select("couple_id, user_id");
+  if (error) return log(`Error al leer la pareja: ${error.message}`);
+  const otro = miembros.find((m) => m.user_id !== session.user.id);
+  if (otro) {
+    const { data: perfil } = await supabase.from("profiles").select("display_name").eq("id", otro.user_id).maybeSingle();
+    $("nombre-pareja").textContent = perfil?.display_name ?? "tu pareja";
+    if (esperando) { clearInterval(esperando); esperando = null; $("codigo-box").hidden = true; }
+  }
+  $("sec-vincular").hidden = !!otro;
+  $("sec-alerta").hidden = !otro;
 }
 
-$("b-send-now").addEventListener("click", () => send(0));
-$("b-send-later").addEventListener("click", () => send(20));
+const ERRORES_CANJE = {
+  no_autenticado: "Tu sesión caducó. Vuelve a entrar.",
+  ya_tienes_pareja: "Ya tienes pareja vinculada.",
+  demasiados_intentos: "Demasiados intentos fallidos. Espera una hora.",
+  invitacion_no_valida: "Ese código no existe. Revísalo.",
+  invitacion_caducada: "El código caducó o se sustituyó por otro. Pide uno nuevo.",
+  invitacion_usada: "Ese código ya se usó.",
+  invitacion_propia: "Ese es tu propio código: debe canjearlo tu pareja.",
+  pareja_completa: "Esa pareja ya está completa.",
+};
+
+$("b-generar").addEventListener("click", async () => {
+  const { data, error } = await supabase.rpc("create_couple_and_invite");
+  if (error) return log(`Error al generar el código: ${error.message}`);
+  $("codigo").textContent = `${data.slice(0, 4)} ${data.slice(4)}`;
+  $("codigo-box").hidden = false;
+  $("b-generar").textContent = "Generar otro código";
+  log("Código generado (válido 24 h)");
+  if (!esperando) esperando = setInterval(refreshStatus, 5000);
+});
+
+$("f-canjear").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("codigo-ajeno").value;
+  if (code.replace(/[\s-]/g, "").length !== 8) return log("El código tiene 8 caracteres.");
+  const { data, error } = await supabase.rpc("redeem_invite", { code });
+  if (error) return log(`Error al canjear: ${error.message}`);
+  if (!data.ok) return log(ERRORES_CANJE[data.error] ?? `No se pudo canjear (${data.error}).`);
+  $("codigo-ajeno").value = "";
+  log("Pareja vinculada");
+  refreshStatus();
+});
+
+// --- Alerta -----------------------------------------------------------------
+
+const TEXTO_ESTADO = {
+  registrada: "Registrada",
+  aceptada_proveedor: "Enviada (aún sin confirmar que llegó)",
+  entregada_dispositivo: "Entregada en su teléfono",
+  vista: "Vista",
+  confirmada: "Confirmada",
+  expirada: "Expirada",
+  fallida: "No se pudo enviar",
+};
+const FINALES = new Set(["entregada_dispositivo", "vista", "confirmada", "expirada", "fallida"]);
+const ERRORES_ALERTA = {
+  sin_pareja: "Aún no tienes pareja vinculada.",
+  demasiado_pronto: "Espera 30 s antes de repetir la alerta.",
+  destinatario_sin_suscripciones: "Tu pareja no tiene notificaciones activadas en ningún teléfono.",
+  no_autenticado: "Tu sesión caducó. Vuelve a entrar.",
+};
+let sondeo = null;
+
+function mostrarEstado(estado) {
+  $("estado-alerta").textContent = `Última alerta: ${TEXTO_ESTADO[estado] ?? estado}`;
+}
+
+$("b-alerta").addEventListener("click", async () => {
+  $("b-alerta").disabled = true;
+  try {
+    // El id lo genera el cliente: reintentar con el mismo id no duplica la alerta
+    const id = crypto.randomUUID();
+    const { data, error } = await supabase.functions.invoke("alerta/send", { body: { id, type: "atencion" } });
+    if (error) {
+      let codigo = "";
+      try { codigo = (await error.context.json()).error ?? ""; } catch { /* sin cuerpo */ }
+      return log(ERRORES_ALERTA[codigo] ?? `Error al enviar la alerta ${codigo}`);
+    }
+    if (data.error) log(ERRORES_ALERTA[data.error] ?? data.error);
+    log(`Alerta ${id.slice(0, 8)}: ${data.state} ${JSON.stringify(data.results ?? [])}`);
+    mostrarEstado(data.state);
+    if (sondeo) clearInterval(sondeo);
+    if (FINALES.has(data.state)) return;
+    const inicio = Date.now();
+    sondeo = setInterval(async () => {
+      const { data: a } = await supabase.from("alerts").select("state").eq("id", id).maybeSingle();
+      if (a) mostrarEstado(a.state);
+      if ((a && FINALES.has(a.state)) || Date.now() - inicio > 60000) {
+        clearInterval(sondeo);
+        if (a) log(`Alerta ${id.slice(0, 8)}: ${a.state}`);
+      }
+    }, 1500);
+  } finally {
+    $("b-alerta").disabled = false;
+  }
+});
 
 init().catch((e) => log(`Error al iniciar: ${e.message ?? e}`));

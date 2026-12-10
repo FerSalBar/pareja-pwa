@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pareja · prueba push</title>
+  <title>Pareja</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,11 +25,12 @@
     dd { margin: 0; }
     #log { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
     .hint { font-size: .85rem; opacity: .75; }
+    .codigo { font: 600 2rem ui-monospace, monospace; letter-spacing: .2em; text-align: center; margin: 4px 0; user-select: all; -webkit-user-select: all; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <h1>Prueba de Web Push</h1>
+  <h1>Pareja</h1>
 
   <section>
     <h2>Estado</h2>
@@ -56,8 +57,31 @@
   <section id="sec-push" hidden>
     <h2>Notificaciones</h2>
     <button id="b-subscribe">Activar notificaciones</button>
-    <button id="b-send-now" class="sec">Enviarme una ahora</button>
-    <button id="b-send-later" class="sec">Enviarme una en 20 s (cierra la app)</button>
+  </section>
+
+  <section id="sec-vincular" hidden>
+    <h2>Vincular con tu pareja</h2>
+    <p class="hint">Uno de los dos genera un código y el otro lo escribe. Vale 24 horas y una sola vez.</p>
+    <div id="codigo-box" hidden>
+      <p class="hint">Dale este código a tu pareja:</p>
+      <p id="codigo" class="codigo"></p>
+      <p class="hint">Esperando a que lo canjee…</p>
+    </div>
+    <button id="b-generar">Generar código</button>
+    <form id="f-canjear">
+      <input id="codigo-ajeno" autocomplete="off" autocapitalize="characters" maxlength="10" placeholder="Código de tu pareja" required>
+      <button type="submit">Vincular</button>
+    </form>
+  </section>
+
+  <section id="sec-alerta" hidden>
+    <h2>Pareja</h2>
+    <p>Vinculada con <strong id="nombre-pareja"></strong></p>
+    <button id="b-alerta">Enviar alerta</button>
+    <p class="hint" id="estado-alerta"></p>
+  </section>
+
+  <section id="sec-salir" hidden>
     <button id="b-logout" class="sec">Cerrar sesión</button>
   </section>
 
