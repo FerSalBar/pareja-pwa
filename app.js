@@ -138,6 +138,7 @@ async function refreshPareja(session) {
     $("sec-vincular").hidden = true;
     $("sec-alerta").hidden = true;
     $("sec-recibida").hidden = true;
+    $("sec-historial").hidden = true;
     return;
   }
   const { data: miembros, error } = await supabase.from("couple_members").select("couple_id, user_id");
@@ -236,7 +237,11 @@ $("b-alerta").addEventListener("click", async () => {
     const inicio = Date.now();
     sondeo = setInterval(async () => {
       const { data: a } = await supabase.from("alerts").select("state").eq("id", id).maybeSingle();
-      if (a) mostrarEstado(a.state);
+      if (a) {
+        if ($("estado-alerta").dataset.estado !== a.state) refreshRecibida(); // refresca el historial
+        $("estado-alerta").dataset.estado = a.state;
+        mostrarEstado(a.state);
+      }
       if ((a && FINALES.has(a.state)) || Date.now() - inicio > SEGUIMIENTO_MS) {
         clearInterval(sondeo);
         if (a) log(`Alerta ${id.slice(0, 8)}: ${a.state}`);
@@ -272,6 +277,7 @@ async function refreshRecibida(session) {
     .limit(1)
     .maybeSingle();
   if (error) return log(`Error al leer alertas: ${error.message}`);
+  refreshHistorial(session);
   recibida = a?.id ?? null;
   $("sec-recibida").hidden = !a;
   if (!a) return;
@@ -282,17 +288,49 @@ async function refreshRecibida(session) {
   $("recibida-hora").textContent = new Date(a.created_at).toLocaleTimeString();
 }
 
+// --- Historial ----------------------------------------------------------------
+
+function fila(texto, clase) {
+  const el = document.createElement("div");
+  if (clase) el.className = clase;
+  el.textContent = texto;
+  return el;
+}
+
+async function refreshHistorial(session) {
+  const { data, error } = await supabase.from("alerts")
+    .select("id, sender_id, type, message, state, created_at, confirmed_at")
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) return log(`Error al leer el historial: ${error.message}`);
+  const cont = $("historial");
+  cont.replaceChildren();
+  for (const h of data) {
+    const enviada = h.sender_id === session.user.id;
+    const div = fila("", "fila");
+    div.append(fila(`${enviada ? "→ Enviada" : "← Recibida"} · ${NOMBRE_TIPO[h.type] ?? h.type} · ${new Date(h.created_at).toLocaleString()}`));
+    if (h.message) div.append(fila(h.message));
+    const estado = h.state === "confirmada" && !enviada ? "Respondiste ESTOY AQUÍ" : (TEXTO_ESTADO[h.state] ?? h.state);
+    const tiempo = h.confirmed_at
+      ? ` (a los ${Math.max(1, Math.round((Date.parse(h.confirmed_at) - Date.parse(h.created_at)) / 1000))} s)`
+      : "";
+    div.append(fila(estado + tiempo, "meta"));
+    cont.append(div);
+  }
+  $("sec-historial").hidden = !data.length;
+}
+
 $("b-estoy-aqui").addEventListener("click", async () => {
   if (!recibida) return;
   $("b-estoy-aqui").disabled = true;
   try {
-    // La RLS deja al destinatario marcar estas columnas; el trigger la pasa a «confirmada»
-    const ahora = new Date().toISOString();
-    const { data, error } = await supabase.from("alerts")
-      .update({ delivered_at: ahora, seen_at: ahora, confirmed_at: ahora })
-      .eq("id", recibida)
-      .select("id");
-    if (error || !data?.length) return log(`No se pudo confirmar: ${error?.message ?? "sin permiso"}`);
+    // Por la Edge Function: así quien envió recibe el aviso «<nombre> está aquí»
+    const { error } = await supabase.functions.invoke("alerta/confirm", { body: { id: recibida } });
+    if (error) {
+      let codigo = "";
+      try { codigo = (await error.context.json()).error ?? ""; } catch { /* sin cuerpo */ }
+      return log(codigo === "alerta_cerrada" ? "Esa alerta ya caducó." : `No se pudo confirmar ${codigo}`);
+    }
     log(`ESTOY AQUÍ enviado (${recibida.slice(0, 8)})`);
     await refreshRecibida();
   } finally {

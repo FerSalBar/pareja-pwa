@@ -31,6 +31,9 @@
     #sec-recibida { border: 2px solid #5b4bdb; }
     #sec-recibida.emergencia { border-color: #c62828; }
     #b-estoy-aqui { font-weight: 700; padding: 14px; }
+    .fila { border-top: 1px solid #8883; padding: 6px 0; font-size: .9rem; }
+    .fila:first-child { border-top: 0; }
+    .fila .meta { opacity: .7; font-size: .85rem; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -100,6 +103,11 @@
     <textarea id="mensaje-alerta" maxlength="280" placeholder="¿Qué pasa?"></textarea>
     <button id="b-alerta">Enviar alerta</button>
     <p class="hint" id="estado-alerta"></p>
+  </section>
+
+  <section id="sec-historial" hidden>
+    <h2>Historial</h2>
+    <div id="historial"></div>
   </section>
 
   <section id="sec-salir" hidden>

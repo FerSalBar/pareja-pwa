@@ -39,7 +39,8 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { title: "Aviso", body: event.data ? event.data.text() : "" };
   }
-  const id = data.alert_id || data.probe;
+  // Los reintentos de una alerta llevan el mismo tag: sustituyen a la anterior
+  const id = data.alert_id || data.probe || (data.ref_alert && `aviso-${data.ref_alert}`);
 
   event.waitUntil(Promise.all([
     // iOS exige mostrar una notificación por cada push recibido.
@@ -49,6 +50,8 @@ self.addEventListener("push", (event) => {
       icon: "icon-192.png",
       data,
       requireInteraction: data.type === "emergencia",
+      // Que un reintento o la repetición de EMERGENCIA vuelva a sonar
+      renotify: !!data.retry,
       actions: data.alert_id ? [{ action: "estoy_aqui", title: "ESTOY AQUÍ" }] : [],
     }),
     ack(data, "delivered"),
