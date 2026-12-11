@@ -51,6 +51,9 @@ async function init() {
   if ("serviceWorker" in navigator) {
     registration = await navigator.serviceWorker.register("sw.js", { scope: "./" });
     await navigator.serviceWorker.ready;
+    // iOS no siempre busca un sw.js nuevo al abrir la PWA desde la pantalla de
+    // inicio: lo pedimos a mano para estrenarlo sin cerrar y reabrir la app.
+    registration.update().catch((err) => log(`No se pudo buscar un sw.js nuevo: ${err.message}`));
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "push-received") log(`Push recibido: ${e.data.title ?? ""} (${(e.data.id ?? "").slice(0, 8)})`);
     });
