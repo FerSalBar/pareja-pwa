@@ -1,5 +1,5 @@
-// PWA del iPhone: cuenta, notificaciones Web Push, vinculación de pareja y
-// envío de alertas a la pareja (Edge Function `alerta`).
+// PWA del iPhone: cuenta, notificaciones Web Push, vinculación de pareja,
+// estados y envío de alertas a la pareja (Edge Function `alerta`).
 // La clave publicable y la clave pública VAPID son públicas por diseño:
 // el acceso lo controlan RLS y la Edge Function. No poner aquí ningún secreto:
 // este archivo se publica en un repositorio público.
@@ -56,6 +56,7 @@ async function init() {
     registration.update().catch((err) => log(`No se pudo buscar un sw.js nuevo: ${err.message}`));
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "push-received") log(`Push recibido: ${e.data.title ?? ""} (${(e.data.id ?? "").slice(0, 8)})`);
+      if (e.data?.type === "estado-recibido") return refreshEstados();
       // Llegó una alerta o se confirmó desde la notificación: refrescar la tarjeta
       refreshRecibida();
     });
@@ -139,6 +140,9 @@ async function refreshPareja(session) {
     $("sec-alerta").hidden = true;
     $("sec-recibida").hidden = true;
     $("sec-historial").hidden = true;
+    $("sec-estado-pareja").hidden = true;
+    $("sec-mi-estado").hidden = true;
+    pararEstados();
     return;
   }
   const { data: miembros, error } = await supabase.from("couple_members").select("couple_id, user_id");
@@ -151,6 +155,13 @@ async function refreshPareja(session) {
   }
   $("sec-vincular").hidden = !!otro;
   $("sec-alerta").hidden = !otro;
+  $("sec-estado-pareja").hidden = !otro;
+  $("sec-mi-estado").hidden = !otro;
+  if (otro) {
+    pareja = { userId: session.user.id, coupleId: otro.couple_id, otroId: otro.user_id };
+    $("estado-nombre").textContent = $("nombre-pareja").textContent;
+    iniciarEstados();
+  }
   await refreshRecibida(session);
 }
 
@@ -336,6 +347,239 @@ $("b-estoy-aqui").addEventListener("click", async () => {
   } finally {
     $("b-estoy-aqui").disabled = false;
   }
+});
+
+// --- Estados -----------------------------------------------------------------
+// Catálogo duplicado de la app (apps/mobile/src/lib/estados.ts): si cambia
+// allí, cambiarlo también aquí. Las opciones personalizadas (status_options)
+// son de la pareja: las dos personas las ven, crean y borran.
+
+const ACTIVIDADES = [
+  ["💼", "Trabajando"], ["📚", "Estudiando"], ["🏋️", "En el gym"], ["🍽️", "Comiendo"],
+  ["🍳", "Cocinando"], ["🚗", "En camino"], ["🏠", "En casa"], ["😴", "Durmiendo"],
+  ["🛋️", "Descansando"], ["🛒", "De compras"], ["👯", "Con amigos"], ["📺", "Viendo una serie"],
+].map(([emoji, label]) => ({ emoji, label }));
+const EMOCIONES = [
+  ["😊", "Feliz"], ["🥰", "Con amor"], ["🥱", "Con sueño"], ["😣", "Con estrés"], ["😢", "Triste"],
+  ["🤩", "Con emoción"], ["😌", "En calma"], ["😠", "Con enojo"], ["😐", "Con aburrimiento"], ["😋", "Con hambre"],
+].map(([emoji, label]) => ({ emoji, label }));
+const DURACIONES = [[0, "Sin límite"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]];
+const ERRORES_ESTADO = {
+  sin_pareja: "Aún no tienes pareja vinculada.",
+  estado_vacio: "Elige una actividad, una emoción o escribe algo.",
+  texto_largo: "El texto admite hasta 80 caracteres.",
+  duracion_invalida: "Duración no válida.",
+  no_autenticado: "Tu sesión caducó. Vuelve a entrar.",
+};
+const COLUMNAS_ESTADO = "id, user_id, text, activity, activity_emoji, emotion, emotion_emoji, expires_at, updated_at, deleted_at";
+
+let pareja = null; // { userId, coupleId, otroId }
+let canalEstados = null;
+let relojEstados = null;
+let opcionesPersonales = [];
+const eleccion = { actividad: null, emocion: null, minutos: 0 };
+
+const horaCorta = (iso) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+const vigente = (e) => e && !e.deleted_at && (!e.expires_at || Date.parse(e.expires_at) > Date.now());
+const resumen = (e) => [
+  e.activity ? `${e.activity_emoji ?? ""} ${e.activity}`.trim() : null,
+  e.emotion ? `${e.emotion_emoji ?? ""} ${e.emotion}`.trim() : null,
+].filter(Boolean).join(" · ");
+
+function haceCuanto(iso) {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (min < 1) return "ahora";
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`;
+}
+const detalle = (e) => `${haceCuanto(e.updated_at)} · desde ${horaCorta(e.updated_at)}${e.expires_at ? ` · hasta ${horaCorta(e.expires_at)}` : ""}`;
+
+function pintarEstado(prefijo, e, conDetalleVacio) {
+  const ok = vigente(e);
+  const res = ok ? resumen(e) : "";
+  $(`${prefijo}-resumen`).textContent = res;
+  $(`${prefijo}-resumen`).hidden = !res;
+  $(`${prefijo}-texto`).textContent = ok ? (e.text ?? "") : "";
+  $(`${prefijo}-texto`).hidden = !(ok && e.text);
+  $(`${prefijo}-detalle`).textContent = ok ? detalle(e) : conDetalleVacio;
+  return ok;
+}
+
+async function ultimoEstado(userId) {
+  const { data } = await supabase.from("statuses").select(COLUMNAS_ESTADO)
+    .eq("user_id", userId).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+  return data;
+}
+
+let estadosCache = { mio: null, suyo: null };
+
+function pintarEstados() {
+  pintarEstado("estado-pareja", estadosCache.suyo, "Sin estado");
+  const tengo = pintarEstado("mi-estado", estadosCache.mio, "");
+  $("mi-estado-actual").hidden = !tengo;
+  $("b-publicar-estado").textContent = tengo ? "Cambiar mi estado" : "Publicar estado";
+}
+
+async function refreshEstados() {
+  if (!pareja) return;
+  const [mio, suyo, opciones] = await Promise.all([
+    ultimoEstado(pareja.userId),
+    ultimoEstado(pareja.otroId),
+    supabase.from("status_options").select("id, kind, emoji, label").order("created_at"),
+  ]);
+  estadosCache = { mio, suyo };
+  opcionesPersonales = opciones.data ?? [];
+  pintarEstados();
+  pintarChips();
+}
+
+function chip(texto, activo, onClick, onBorrar) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip" + (activo ? " activo" : "");
+  b.textContent = texto;
+  b.addEventListener("click", onClick);
+  if (onBorrar) {
+    const x = document.createElement("span");
+    x.className = "x";
+    x.textContent = "✕";
+    x.setAttribute("aria-label", "Borrar");
+    x.addEventListener("click", (ev) => { ev.stopPropagation(); onBorrar(); });
+    b.append(x);
+  }
+  return b;
+}
+
+function pintarChips() {
+  for (const [kind, catalogo] of [["actividad", ACTIVIDADES], ["emocion", EMOCIONES]]) {
+    const cont = $(`chips-${kind}`);
+    cont.replaceChildren();
+    const todas = [...catalogo, ...opcionesPersonales.filter((o) => o.kind === kind)];
+    for (const o of todas) {
+      const activo = eleccion[kind]?.label === o.label;
+      cont.append(chip(`${o.emoji} ${o.label}`, activo,
+        () => { eleccion[kind] = activo ? null : o; pintarChips(); },
+        o.id ? () => borrarOpcion(o) : null));
+    }
+    cont.append(chip("+ Nueva", false, () => {
+      $(`nueva-${kind}`).hidden = false;
+      $(`nueva-${kind}`).querySelector("input").focus();
+    }));
+  }
+  $("hint-personal").hidden = !opcionesPersonales.length;
+  const dur = $("chips-duracion");
+  dur.replaceChildren();
+  for (const [min, texto] of DURACIONES) {
+    dur.append(chip(texto, eleccion.minutos === min, () => { eleccion.minutos = min; pintarChips(); }));
+  }
+}
+
+async function borrarOpcion(o) {
+  if (!confirm(`¿Borrar «${o.emoji} ${o.label}»? También desaparece para tu pareja.`)) return;
+  const { error } = await supabase.from("status_options").delete().eq("id", o.id);
+  if (error) return log(`No se pudo borrar: ${error.message}`);
+  for (const k of ["actividad", "emocion"]) if (eleccion[k]?.label === o.label) eleccion[k] = null;
+  refreshEstados();
+}
+
+for (const kind of ["actividad", "emocion"]) {
+  const fila = $(`nueva-${kind}`);
+  const [emojiIn, labelIn] = fila.querySelectorAll("input");
+  const guardar = async () => {
+    const emoji = emojiIn.value.trim();
+    const label = labelIn.value.trim();
+    if (!emoji || !label) return log("Escribe un emoji y un nombre.");
+    const { error } = await supabase.from("status_options")
+      .insert({ couple_id: pareja.coupleId, created_by: pareja.userId, kind, emoji, label });
+    if (error) {
+      return log(error.code === "23505" ? "Ya existe una opción con ese nombre."
+        : error.message.includes("demasiadas_opciones") ? "Ya tienen 40 de ese tipo: borra alguna."
+        : `No se pudo crear: ${error.message}`);
+    }
+    emojiIn.value = "";
+    labelIn.value = "";
+    fila.hidden = true;
+    eleccion[kind] = { emoji, label };
+    refreshEstados();
+  };
+  fila.querySelector("button").addEventListener("click", guardar);
+  labelIn.addEventListener("keydown", (e) => { if (e.key === "Enter") guardar(); });
+}
+
+async function llamarEstado(body) {
+  const { data, error } = await supabase.functions.invoke("alerta/estado", { body });
+  if (error) {
+    let codigo = "";
+    try { codigo = (await error.context.json()).error ?? ""; } catch { /* sin cuerpo */ }
+    throw new Error(ERRORES_ESTADO[codigo] ?? `No se pudo guardar el estado ${codigo}`);
+  }
+  if (data?.error) throw new Error(ERRORES_ESTADO[data.error] ?? data.error);
+  return data;
+}
+
+$("b-publicar-estado").addEventListener("click", async () => {
+  $("b-publicar-estado").disabled = true;
+  try {
+    const r = await llamarEstado({
+      text: $("texto-estado").value.trim() || undefined,
+      activity: eleccion.actividad?.label,
+      activity_emoji: eleccion.actividad?.emoji,
+      emotion: eleccion.emocion?.label,
+      emotion_emoji: eleccion.emocion?.emoji,
+      minutos: eleccion.minutos || undefined,
+    });
+    log(`Estado publicado (avisos enviados: ${r.enviados})`);
+    eleccion.actividad = null;
+    eleccion.emocion = null;
+    eleccion.minutos = 0;
+    $("texto-estado").value = "";
+    $("texto-estado-cuenta").textContent = "0";
+    refreshEstados();
+  } catch (e) {
+    log(e.message);
+  } finally {
+    $("b-publicar-estado").disabled = false;
+  }
+});
+
+$("b-quitar-estado").addEventListener("click", async () => {
+  $("b-quitar-estado").disabled = true;
+  try {
+    await llamarEstado({ accion: "quitar" });
+    log("Estado quitado");
+    refreshEstados();
+  } catch (e) {
+    log(e.message);
+  } finally {
+    $("b-quitar-estado").disabled = false;
+  }
+});
+
+$("texto-estado").addEventListener("input", () => {
+  $("texto-estado-cuenta").textContent = String($("texto-estado").value.length);
+});
+
+// Realtime mientras la PWA está abierta, y un repintado cada minuto (caducidad)
+function iniciarEstados() {
+  refreshEstados();
+  if (canalEstados) return;
+  canalEstados = supabase.channel(`estados-${pareja.userId}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "statuses" }, () => refreshEstados())
+    .on("postgres_changes", { event: "*", schema: "public", table: "status_options" }, () => refreshEstados())
+    .subscribe();
+  relojEstados = setInterval(pintarEstados, 60000);
+}
+
+function pararEstados() {
+  pareja = null;
+  if (canalEstados) supabase.removeChannel(canalEstados);
+  canalEstados = null;
+  clearInterval(relojEstados);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshEstados();
 });
 
 init().catch((e) => log(`Error al iniciar: ${e.message ?? e}`));

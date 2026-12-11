@@ -34,6 +34,13 @@
     .fila { border-top: 1px solid #8883; padding: 6px 0; font-size: .9rem; }
     .fila:first-child { border-top: 0; }
     .fila .meta { opacity: .7; font-size: .85rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+    .chip { width: auto; padding: 6px 12px; border-radius: 999px; background: #8883; color: inherit; margin: 0; font-size: .9rem; }
+    .chip.activo { background: #5b4bdb; color: #fff; font-weight: 600; }
+    .chip .x { margin-left: 6px; opacity: .6; }
+    .estado-grande { font-size: 1.3rem; font-weight: 600; margin: 4px 0; }
+    .fila-nueva { display: flex; gap: 6px; }
+    .fila-nueva input:first-child { width: 5em; flex: none; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -87,6 +94,43 @@
     <p id="recibida-mensaje" hidden></p>
     <p class="hint" id="recibida-hora"></p>
     <button id="b-estoy-aqui">ESTOY AQUÍ</button>
+  </section>
+
+  <section id="sec-estado-pareja" hidden>
+    <h2>Estado de <span id="estado-nombre">tu pareja</span></h2>
+    <p class="estado-grande" id="estado-pareja-resumen" hidden></p>
+    <p id="estado-pareja-texto" hidden></p>
+    <p class="hint" id="estado-pareja-detalle">Sin estado</p>
+  </section>
+
+  <section id="sec-mi-estado" hidden>
+    <h2>Mi estado</h2>
+    <div id="mi-estado-actual" hidden>
+      <p class="estado-grande" id="mi-estado-resumen"></p>
+      <p id="mi-estado-texto" hidden></p>
+      <p class="hint" id="mi-estado-detalle"></p>
+      <button class="sec" id="b-quitar-estado">Quitar mi estado</button>
+    </div>
+    <p class="hint">Actividad</p>
+    <div class="chips" id="chips-actividad"></div>
+    <div class="fila-nueva" id="nueva-actividad" hidden>
+      <input maxlength="8" placeholder="🎸" aria-label="Emoji">
+      <input maxlength="30" placeholder="Actividad nueva" aria-label="Nombre">
+      <button class="chip" type="button">Guardar</button>
+    </div>
+    <p class="hint">Emoción</p>
+    <div class="chips" id="chips-emocion"></div>
+    <div class="fila-nueva" id="nueva-emocion" hidden>
+      <input maxlength="8" placeholder="🫠" aria-label="Emoji">
+      <input maxlength="30" placeholder="Emoción nueva" aria-label="Nombre">
+      <button class="chip" type="button">Guardar</button>
+    </div>
+    <p class="hint" id="hint-personal">Toca ✕ en una opción personalizada para borrarla (también para tu pareja).</p>
+    <label class="hint" for="texto-estado">Texto (opcional, <span id="texto-estado-cuenta">0</span>/80)</label>
+    <input id="texto-estado" maxlength="80" placeholder="¿Qué estás haciendo?">
+    <p class="hint">Duración</p>
+    <div class="chips" id="chips-duracion"></div>
+    <button id="b-publicar-estado">Publicar estado</button>
   </section>
 
   <section id="sec-alerta" hidden>
