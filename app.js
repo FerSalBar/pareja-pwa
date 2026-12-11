@@ -57,6 +57,7 @@ async function init() {
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "push-received") log(`Push recibido: ${e.data.title ?? ""} (${(e.data.id ?? "").slice(0, 8)})`);
       if (e.data?.type === "estado-recibido") return refreshEstados();
+      if (e.data?.type === "foto-recibida") return refreshFotos();
       // Llegó una alerta o se confirmó desde la notificación: refrescar la tarjeta
       refreshRecibida();
     });
@@ -146,6 +147,7 @@ async function refreshPareja(session) {
     $("sec-distancia").hidden = true;
     pararEstados();
     pararDistancia();
+    pararFotos();
     return;
   }
   const { data: miembros, error } = await supabase.from("couple_members").select("couple_id, user_id");
@@ -166,6 +168,9 @@ async function refreshPareja(session) {
     $("estado-nombre").textContent = $("nombre-pareja").textContent;
     iniciarEstados();
     iniciarDistancia();
+    iniciarFotos({ userId: session.user.id, coupleId: otro.couple_id, nombre: $("nombre-pareja").textContent });
+  } else {
+    pararFotos();
   }
   await refreshRecibida(session);
 }
@@ -726,6 +731,235 @@ function pararDistancia() {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshDistancia(true);
+});
+
+// --- Fotos ------------------------------------------------------------------
+// Igual que la app de Android (apps/mobile/src/lib/fotos.ts): la foto se
+// reduce a 1600 px por el lado largo y se vuelve a codificar en JPEG 0,75 con
+// un canvas (pierde los datos EXIF, también la ubicación GPS; el navegador ya
+// la dibuja derecha), se sube al bucket privado `photos` en
+// {pareja}/{yo}/{uuid}.jpg y /alerta/foto crea la fila y avisa a la pareja.
+// Efímera: se borra sola a las 24 h. Álbum: se queda. Borrar pasa por la
+// función (archivo y fila juntos) y desaparece para los dos.
+
+const LADO_MAXIMO = 1600;
+const CALIDAD_JPEG = 0.75;
+const MAX_PIE = 140;
+const ERRORES_FOTO = {
+  sin_pareja: "Aún no tienes pareja vinculada.",
+  pie_largo: `El pie de foto admite hasta ${MAX_PIE} caracteres.`,
+  tipo_invalido: "Elige si es efímera o de álbum.",
+  ruta_invalida: "No se pudo enviar la foto (ruta no válida).",
+  archivo_no_encontrado: "La foto no terminó de subirse. Inténtalo de nuevo.",
+  no_es_tuya: "Solo puedes borrar tus fotos.",
+  no_autenticado: "Tu sesión caducó. Vuelve a iniciar sesión.",
+};
+
+let fotoElegida = null; // File
+let tipoFoto = "efimera";
+let fotos = [];
+let canalFotos = null;
+let relojFotos = null;
+let fotoAbierta = null;
+let parejaFotos = null; // { userId, coupleId, nombre }
+
+const largo = (s) => [...s].length; // en puntos de código, como char_length
+const restante = (iso) => {
+  const min = Math.max(1, Math.round((Date.parse(iso) - Date.now()) / 60000));
+  return min >= 60 ? `${Math.floor(min / 60)} h` : `${min} min`;
+};
+
+function reducirImagen(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, LADO_MAXIMO / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.naturalWidth * escala);
+      canvas.height = Math.round(img.naturalHeight * escala);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("No se pudo preparar la foto."))), "image/jpeg", CALIDAD_JPEG);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("No se pudo leer la foto."));
+    };
+    img.src = url;
+  });
+}
+
+async function llamarFoto(body) {
+  const { data, error } = await supabase.functions.invoke("alerta/foto", { body });
+  if (error) {
+    let codigo = "";
+    try { codigo = (await error.context.json()).error ?? ""; } catch { /* sin cuerpo */ }
+    throw new Error(ERRORES_FOTO[codigo] ?? `No se pudo completar ${codigo}`);
+  }
+  if (data?.error) throw new Error(ERRORES_FOTO[data.error] ?? data.error);
+  return data;
+}
+
+async function refreshFotos() {
+  if (!parejaFotos) return;
+  const { data, error } = await supabase.from("photos")
+    .select("id, uploader_id, storage_path, caption, kind, created_at, expires_at")
+    .order("created_at", { ascending: false }).limit(200);
+  if (error) return log(`Error al leer las fotos: ${error.message}`);
+  const urls = new Map();
+  if (data.length) {
+    const { data: firmadas } = await supabase.storage.from("photos")
+      .createSignedUrls(data.map((f) => f.storage_path), 3600);
+    for (const s of firmadas ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
+  }
+  fotos = data.map((f) => ({ ...f, url: urls.get(f.storage_path) ?? null }));
+  pintarFotos();
+}
+
+function pintarFotos() {
+  const visibles = fotos.filter((f) => !f.expires_at || Date.parse(f.expires_at) > Date.now());
+  const rejilla = $("rejilla-fotos");
+  rejilla.replaceChildren();
+  $("fotos-vacio").hidden = visibles.length > 0;
+  for (const f of visibles) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", `Foto de ${autorFoto(f)}`);
+    if (f.url) {
+      const img = document.createElement("img");
+      img.src = f.url;
+      img.loading = "lazy";
+      img.alt = "";
+      b.append(img);
+    }
+    if (f.expires_at) {
+      const m = document.createElement("span");
+      m.className = "marca";
+      m.textContent = `⏳ ${restante(f.expires_at)}`;
+      b.append(m);
+    }
+    b.addEventListener("click", () => abrirFoto(f));
+    rejilla.append(b);
+  }
+}
+
+const autorFoto = (f) => (f.uploader_id === parejaFotos?.userId ? "Tú" : (parejaFotos?.nombre ?? "Tu pareja"));
+
+function abrirFoto(f) {
+  fotoAbierta = f;
+  $("visor-img").src = f.url ?? "";
+  $("visor-texto").hidden = !f.caption;
+  $("visor-texto").textContent = f.caption ?? "";
+  const cuando = new Date(f.created_at).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  $("visor-detalle").textContent = `${autorFoto(f)} · ${cuando}${f.expires_at ? ` · se borra en ${restante(f.expires_at)}` : " · álbum"}`;
+  $("b-borrar-foto").hidden = f.uploader_id !== parejaFotos?.userId;
+  $("visor").showModal();
+}
+
+function elegirTipo(t) {
+  tipoFoto = t;
+  $("foto-efimera").classList.toggle("activo", t === "efimera");
+  $("foto-album").classList.toggle("activo", t === "album");
+}
+
+function limpiarFotoNueva() {
+  fotoElegida = null;
+  $("foto-archivo").value = "";
+  if ($("foto-previa").src) URL.revokeObjectURL($("foto-previa").src);
+  $("foto-previa").removeAttribute("src");
+  $("foto-pie").value = "";
+  $("foto-pie-cuenta").textContent = "0";
+  $("foto-nueva").hidden = true;
+  $("b-elegir-foto").hidden = false;
+}
+
+$("b-elegir-foto").addEventListener("click", () => $("foto-archivo").click());
+$("foto-archivo").addEventListener("change", () => {
+  const f = $("foto-archivo").files?.[0];
+  if (!f) return;
+  fotoElegida = f;
+  $("foto-previa").src = URL.createObjectURL(f);
+  $("foto-nueva").hidden = false;
+  $("b-elegir-foto").hidden = true;
+});
+$("foto-efimera").addEventListener("click", () => elegirTipo("efimera"));
+$("foto-album").addEventListener("click", () => elegirTipo("album"));
+$("b-cancelar-foto").addEventListener("click", limpiarFotoNueva);
+$("foto-pie").addEventListener("input", () => {
+  $("foto-pie-cuenta").textContent = String(largo($("foto-pie").value));
+});
+
+$("b-enviar-foto").addEventListener("click", async () => {
+  if (!fotoElegida || !parejaFotos) return;
+  const pie = $("foto-pie").value.trim();
+  if (largo(pie) > MAX_PIE) return log(ERRORES_FOTO.pie_largo);
+  $("b-enviar-foto").disabled = true;
+  try {
+    const blob = await reducirImagen(fotoElegida);
+    const ruta = `${parejaFotos.coupleId}/${parejaFotos.userId}/${crypto.randomUUID()}.jpg`;
+    const { error } = await supabase.storage.from("photos").upload(ruta, blob, { contentType: "image/jpeg", upsert: false });
+    if (error) throw new Error(`No se pudo subir la foto: ${error.message}`);
+    try {
+      await llamarFoto({ storage_path: ruta, kind: tipoFoto, caption: pie || undefined });
+    } catch (e) {
+      // Que no quede un archivo sin su fila
+      await supabase.storage.from("photos").remove([ruta]).catch(() => {});
+      throw e;
+    }
+    log(tipoFoto === "efimera" ? "Foto enviada. Se borrará en 24 h." : "Foto enviada al álbum.");
+    limpiarFotoNueva();
+    refreshFotos();
+  } catch (e) {
+    log(e.message);
+  } finally {
+    $("b-enviar-foto").disabled = false;
+  }
+});
+
+$("b-cerrar-visor").addEventListener("click", () => $("visor").close());
+$("b-borrar-foto").addEventListener("click", async () => {
+  if (!fotoAbierta || !confirm("¿Borrar la foto? Desaparecerá también del teléfono de tu pareja.")) return;
+  $("b-borrar-foto").disabled = true;
+  try {
+    await llamarFoto({ accion: "borrar", id: fotoAbierta.id });
+    $("visor").close();
+    log("Foto borrada");
+    refreshFotos();
+  } catch (e) {
+    log(e.message);
+  } finally {
+    $("b-borrar-foto").disabled = false;
+  }
+});
+
+function iniciarFotos(datos) {
+  parejaFotos = datos;
+  $("sec-fotos").hidden = false;
+  refreshFotos().then(() => {
+    if (location.hash === "#fotos") $("sec-fotos").scrollIntoView();
+  });
+  if (canalFotos) return;
+  canalFotos = supabase.channel(`fotos-${datos.userId}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "photos" }, () => refreshFotos())
+    .subscribe();
+  // Caducidad visible y URLs firmadas (1 h) renovadas
+  relojFotos = setInterval(() => (document.visibilityState === "visible" ? refreshFotos() : null), 10 * 60000);
+}
+
+function pararFotos() {
+  parejaFotos = null;
+  $("sec-fotos").hidden = true;
+  if (canalFotos) supabase.removeChannel(canalFotos);
+  canalFotos = null;
+  clearInterval(relojFotos);
+  relojFotos = null;
+  fotos = [];
+  $("rejilla-fotos").replaceChildren();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshFotos();
 });
 
 init().catch((e) => log(`Error al iniciar: ${e.message ?? e}`));

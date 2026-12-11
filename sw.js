@@ -9,6 +9,8 @@
 // - Estado de la pareja (kind "estado"): siempre con el tag "estado", así
 //   sustituye a la notificación de estado anterior en vez de apilarse; sin
 //   sonido (silent) y sin acuse. Solo las alertas aparecen como nuevas.
+// - Foto de la pareja (kind "foto"): notificación con sonido, una por foto
+//   (tag "foto-<id>"), sin acuse; al tocarla se abre la galería.
 
 const FUNCIONES = "https://fkuiiwlsphsdxhqegkxl.supabase.co/functions/v1";
 
@@ -59,6 +61,21 @@ self.addEventListener("push", (event) => {
     return;
   }
 
+  // Foto de la pareja: notificación con sonido (no silent), una por foto, sin acuse
+  if (data.kind === "foto") {
+    event.waitUntil(Promise.all([
+      self.registration.showNotification(data.title || "Foto nueva", {
+        body: data.body || "",
+        tag: `foto-${data.photo_id}`,
+        icon: "icon-192.png",
+        data,
+      }),
+      self.clients.matchAll({ type: "window" }).then((cs) =>
+        cs.forEach((c) => c.postMessage({ type: "foto-recibida" }))),
+    ]));
+    return;
+  }
+
   // Los reintentos de una alerta llevan el mismo tag: sustituyen a la anterior
   const id = data.alert_id || data.probe || (data.ref_alert && `aviso-${data.ref_alert}`);
 
@@ -88,6 +105,15 @@ self.addEventListener("notificationclick", (event) => {
     return;
   }
   event.notification.close();
+  // Foto: abrir la PWA en la galería
+  if (event.notification.data?.kind === "foto") {
+    event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+      if (!cs.length) return self.clients.openWindow("./#fotos");
+      cs[0].postMessage({ type: "foto-recibida" });
+      return cs[0].focus();
+    }));
+    return;
+  }
   if (event.action === "estoy_aqui") {
     event.waitUntil(ack(event.notification.data, "confirmed").then(() =>
       self.clients.matchAll({ type: "window" }).then((cs) =>

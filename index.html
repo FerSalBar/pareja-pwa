@@ -44,6 +44,16 @@
     .fila-check input { width: auto; margin: 0; }
     .fila-nueva { display: flex; gap: 6px; }
     .fila-nueva input:first-child { width: 5em; flex: none; }
+    .rejilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
+    .rejilla button { position: relative; padding: 0; margin: 0; aspect-ratio: 1; background: #8883; overflow: hidden; border-radius: 6px; }
+    .rejilla img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .rejilla .marca { position: absolute; left: 4px; bottom: 4px; font-size: 11px; color: #fff; background: #0009; border-radius: 6px; padding: 0 4px; }
+    #foto-previa { width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; }
+    #visor { border: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #000; color: #fff; }
+    #visor[open] { display: flex; flex-direction: column; }
+    #visor img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+    #visor .pie { padding: 10px 16px max(16px, env(safe-area-inset-bottom)); }
+    #visor .acciones { display: flex; gap: 8px; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -114,6 +124,37 @@
     <button class="sec" id="b-actualizar-ubicacion" hidden>Actualizar</button>
     <p class="hint">Tu pareja solo ve la distancia, nunca dónde estás. En el iPhone tu ubicación se actualiza solo con la app abierta.</p>
   </section>
+
+  <section id="sec-fotos" hidden>
+    <h2>Fotos</h2>
+    <input type="file" id="foto-archivo" accept="image/*" hidden>
+    <button id="b-elegir-foto">📷 Tomar o elegir foto</button>
+    <div id="foto-nueva" hidden>
+      <img id="foto-previa" alt="Foto elegida">
+      <div class="chips">
+        <button class="chip activo" type="button" id="foto-efimera">⏳ Efímera (24 h)</button>
+        <button class="chip" type="button" id="foto-album">📒 Álbum</button>
+      </div>
+      <label class="hint" for="foto-pie">Pie de foto (opcional, <span id="foto-pie-cuenta">0</span>/140)</label>
+      <input id="foto-pie" placeholder="Mira esto…">
+      <button id="b-enviar-foto">Enviar</button>
+      <button class="sec" id="b-cancelar-foto">Cambiar foto</button>
+    </div>
+    <p class="hint" id="fotos-vacio">Aún no hay fotos.</p>
+    <div class="rejilla" id="rejilla-fotos"></div>
+  </section>
+
+  <dialog id="visor">
+    <img id="visor-img" alt="Foto">
+    <div class="pie">
+      <p id="visor-texto" hidden></p>
+      <p class="hint" id="visor-detalle"></p>
+      <div class="acciones">
+        <button class="sec" id="b-cerrar-visor">Cerrar</button>
+        <button id="b-borrar-foto" hidden>Borrar</button>
+      </div>
+    </div>
+  </dialog>
 
   <section id="sec-mi-estado" hidden>
     <h2>Mi estado</h2>
