@@ -56,9 +56,15 @@ async function init() {
     registration.update().catch((err) => log(`No se pudo buscar un sw.js nuevo: ${err.message}`));
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "push-received") log(`Push recibido: ${e.data.title ?? ""} (${(e.data.id ?? "").slice(0, 8)})`);
+      // Llegó una alerta o se confirmó desde la notificación: refrescar la tarjeta
+      refreshRecibida();
     });
   }
   supabase.auth.onAuthStateChange(() => refreshStatus());
+  // Al volver a la PWA (p. ej. tras tocar la notificación) buscar alertas pendientes
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshRecibida();
+  });
   await refreshStatus();
 }
 
@@ -131,6 +137,7 @@ async function refreshPareja(session) {
   if (!session) {
     $("sec-vincular").hidden = true;
     $("sec-alerta").hidden = true;
+    $("sec-recibida").hidden = true;
     return;
   }
   const { data: miembros, error } = await supabase.from("couple_members").select("couple_id, user_id");
@@ -143,6 +150,7 @@ async function refreshPareja(session) {
   }
   $("sec-vincular").hidden = !!otro;
   $("sec-alerta").hidden = !otro;
+  await refreshRecibida(session);
 }
 
 const ERRORES_CANJE = {
@@ -185,11 +193,14 @@ const TEXTO_ESTADO = {
   aceptada_proveedor: "Enviada (aún sin confirmar que llegó)",
   entregada_dispositivo: "Entregada en su teléfono",
   vista: "Vista",
-  confirmada: "Confirmada",
+  confirmada: "ESTOY AQUÍ: tu pareja respondió",
   expirada: "Expirada",
   fallida: "No se pudo enviar",
 };
-const FINALES = new Set(["entregada_dispositivo", "vista", "confirmada", "expirada", "fallida"]);
+// Se sigue el estado hasta que la pareja pulsa «ESTOY AQUÍ» (máx. 10 min)
+const FINALES = new Set(["confirmada", "expirada", "fallida"]);
+const SEGUIMIENTO_MS = 10 * 60000;
+const NOMBRE_TIPO = { atencion: "Atención", te_necesito: "Te necesito", llamame: "Llámame", emergencia: "EMERGENCIA" };
 const ERRORES_ALERTA = {
   sin_pareja: "Aún no tienes pareja vinculada.",
   demasiado_pronto: "Espera 30 s antes de repetir la alerta.",
@@ -207,7 +218,9 @@ $("b-alerta").addEventListener("click", async () => {
   try {
     // El id lo genera el cliente: reintentar con el mismo id no duplica la alerta
     const id = crypto.randomUUID();
-    const { data, error } = await supabase.functions.invoke("alerta/send", { body: { id, type: "atencion" } });
+    const type = $("tipo-alerta").value;
+    const message = $("mensaje-alerta").value.trim() || undefined;
+    const { data, error } = await supabase.functions.invoke("alerta/send", { body: { id, type, message } });
     if (error) {
       let codigo = "";
       try { codigo = (await error.context.json()).error ?? ""; } catch { /* sin cuerpo */ }
@@ -215,6 +228,8 @@ $("b-alerta").addEventListener("click", async () => {
     }
     if (data.error) log(ERRORES_ALERTA[data.error] ?? data.error);
     log(`Alerta ${id.slice(0, 8)}: ${data.state} ${JSON.stringify(data.results ?? [])}`);
+    $("mensaje-alerta").value = "";
+    $("mensaje-cuenta").textContent = "0";
     mostrarEstado(data.state);
     if (sondeo) clearInterval(sondeo);
     if (FINALES.has(data.state)) return;
@@ -222,13 +237,66 @@ $("b-alerta").addEventListener("click", async () => {
     sondeo = setInterval(async () => {
       const { data: a } = await supabase.from("alerts").select("state").eq("id", id).maybeSingle();
       if (a) mostrarEstado(a.state);
-      if ((a && FINALES.has(a.state)) || Date.now() - inicio > 60000) {
+      if ((a && FINALES.has(a.state)) || Date.now() - inicio > SEGUIMIENTO_MS) {
         clearInterval(sondeo);
         if (a) log(`Alerta ${id.slice(0, 8)}: ${a.state}`);
       }
-    }, 1500);
+    }, 2000);
   } finally {
     $("b-alerta").disabled = false;
+  }
+});
+
+$("mensaje-alerta").addEventListener("input", () => {
+  $("mensaje-cuenta").textContent = String($("mensaje-alerta").value.length);
+});
+$("tipo-alerta").addEventListener("change", () => {
+  $("b-alerta").textContent = $("tipo-alerta").value === "emergencia" ? "Enviar EMERGENCIA" : "Enviar alerta";
+});
+
+// --- Alerta recibida: «ESTOY AQUÍ» -------------------------------------------
+
+let recibida = null; // id de la alerta de la pareja pendiente de confirmar
+
+async function refreshRecibida(session) {
+  session ??= (await supabase.auth.getSession()).data.session;
+  if (!session) { $("sec-recibida").hidden = true; return; }
+  // La más reciente de la pareja, sin confirmar y sin caducar
+  const { data: a, error } = await supabase.from("alerts")
+    .select("id, type, message, created_at")
+    .neq("sender_id", session.user.id)
+    .is("confirmed_at", null)
+    .neq("state", "fallida")
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return log(`Error al leer alertas: ${error.message}`);
+  recibida = a?.id ?? null;
+  $("sec-recibida").hidden = !a;
+  if (!a) return;
+  $("sec-recibida").classList.toggle("emergencia", a.type === "emergencia");
+  $("recibida-titulo").textContent = `${NOMBRE_TIPO[a.type] ?? "Alerta"} de ${$("nombre-pareja").textContent || "tu pareja"}`;
+  $("recibida-mensaje").textContent = a.message ?? "";
+  $("recibida-mensaje").hidden = !a.message;
+  $("recibida-hora").textContent = new Date(a.created_at).toLocaleTimeString();
+}
+
+$("b-estoy-aqui").addEventListener("click", async () => {
+  if (!recibida) return;
+  $("b-estoy-aqui").disabled = true;
+  try {
+    // La RLS deja al destinatario marcar estas columnas; el trigger la pasa a «confirmada»
+    const ahora = new Date().toISOString();
+    const { data, error } = await supabase.from("alerts")
+      .update({ delivered_at: ahora, seen_at: ahora, confirmed_at: ahora })
+      .eq("id", recibida)
+      .select("id");
+    if (error || !data?.length) return log(`No se pudo confirmar: ${error?.message ?? "sin permiso"}`);
+    log(`ESTOY AQUÍ enviado (${recibida.slice(0, 8)})`);
+    await refreshRecibida();
+  } finally {
+    $("b-estoy-aqui").disabled = false;
   }
 });
 

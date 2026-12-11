@@ -26,6 +26,11 @@
     #log { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
     .hint { font-size: .85rem; opacity: .75; }
     .codigo { font: 600 2rem ui-monospace, monospace; letter-spacing: .2em; text-align: center; margin: 4px 0; user-select: all; -webkit-user-select: all; }
+    select, textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; margin: 4px 0; border-radius: 8px; border: 1px solid #8886; }
+    textarea { resize: vertical; min-height: 3.5em; }
+    #sec-recibida { border: 2px solid #5b4bdb; }
+    #sec-recibida.emergencia { border-color: #c62828; }
+    #b-estoy-aqui { font-weight: 700; padding: 14px; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -74,9 +79,25 @@
     </form>
   </section>
 
+  <section id="sec-recibida" hidden>
+    <h2 id="recibida-titulo">Alerta</h2>
+    <p id="recibida-mensaje" hidden></p>
+    <p class="hint" id="recibida-hora"></p>
+    <button id="b-estoy-aqui">ESTOY AQUÍ</button>
+  </section>
+
   <section id="sec-alerta" hidden>
     <h2>Pareja</h2>
     <p>Vinculada con <strong id="nombre-pareja"></strong></p>
+    <label class="hint" for="tipo-alerta">Tipo</label>
+    <select id="tipo-alerta">
+      <option value="atencion">Atención</option>
+      <option value="te_necesito">Te necesito</option>
+      <option value="llamame">Llámame</option>
+      <option value="emergencia">EMERGENCIA</option>
+    </select>
+    <label class="hint" for="mensaje-alerta">Mensaje (opcional, <span id="mensaje-cuenta">0</span>/280)</label>
+    <textarea id="mensaje-alerta" maxlength="280" placeholder="¿Qué pasa?"></textarea>
     <button id="b-alerta">Enviar alerta</button>
     <p class="hint" id="estado-alerta"></p>
   </section>

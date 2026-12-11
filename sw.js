@@ -2,6 +2,9 @@
 // Muestra la notificación y avisa al servidor de que llegó al dispositivo
 // (acuse "delivered") y de que el usuario la abrió ("opened").
 // - Alertas reales (alert_id + ack firmado por el servidor): /alerta/ack.
+//   Botón «ESTOY AQUÍ» (kind "confirmed"): solo donde el navegador admite
+//   acciones en las notificaciones; iOS no las muestra y ahí se confirma al
+//   abrir la PWA, con el botón de la tarjeta de alerta.
 // - Pruebas antiguas de webpush-poc (probe): /webpush-poc/ack.
 
 const FUNCIONES = "https://fkuiiwlsphsdxhqegkxl.supabase.co/functions/v1";
@@ -45,6 +48,8 @@ self.addEventListener("push", (event) => {
       tag: id,
       icon: "icon-192.png",
       data,
+      requireInteraction: data.type === "emergencia",
+      actions: data.alert_id ? [{ action: "estoy_aqui", title: "ESTOY AQUÍ" }] : [],
     }),
     ack(data, "delivered"),
     self.clients.matchAll({ type: "window" }).then((cs) =>
@@ -54,6 +59,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  if (event.action === "estoy_aqui") {
+    event.waitUntil(ack(event.notification.data, "confirmed").then(() =>
+      self.clients.matchAll({ type: "window" }).then((cs) =>
+        cs.forEach((c) => c.postMessage({ type: "alerta-confirmada" })))));
+    return;
+  }
   event.waitUntil(Promise.all([
     ack(event.notification.data, "opened"),
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) =>
