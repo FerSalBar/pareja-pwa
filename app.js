@@ -406,9 +406,12 @@ function pintarEstado(prefijo, e, conDetalleVacio) {
   return ok;
 }
 
+// Al publicar, el estado anterior se borra en la misma transacción y las dos
+// filas quedan con el mismo updated_at: se desempata por created_at.
 async function ultimoEstado(userId) {
   const { data } = await supabase.from("statuses").select(COLUMNAS_ESTADO)
-    .eq("user_id", userId).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    .eq("user_id", userId).order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
   return data;
 }
 
