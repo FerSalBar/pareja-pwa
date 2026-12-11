@@ -94,6 +94,7 @@ $("b-signup").addEventListener("click", async () => {
 });
 
 $("b-logout").addEventListener("click", async () => {
+  await dejarDeCompartir(true); // mientras aún hay sesión
   await supabase.auth.signOut();
   log("Sesión cerrada");
 });
@@ -142,7 +143,9 @@ async function refreshPareja(session) {
     $("sec-historial").hidden = true;
     $("sec-estado-pareja").hidden = true;
     $("sec-mi-estado").hidden = true;
+    $("sec-distancia").hidden = true;
     pararEstados();
+    pararDistancia();
     return;
   }
   const { data: miembros, error } = await supabase.from("couple_members").select("couple_id, user_id");
@@ -157,10 +160,12 @@ async function refreshPareja(session) {
   $("sec-alerta").hidden = !otro;
   $("sec-estado-pareja").hidden = !otro;
   $("sec-mi-estado").hidden = !otro;
+  $("sec-distancia").hidden = !otro;
   if (otro) {
     pareja = { userId: session.user.id, coupleId: otro.couple_id, otroId: otro.user_id };
     $("estado-nombre").textContent = $("nombre-pareja").textContent;
     iniciarEstados();
+    iniciarDistancia();
   }
   await refreshRecibida(session);
 }
@@ -240,6 +245,7 @@ $("b-alerta").addEventListener("click", async () => {
     }
     if (data.error) log(ERRORES_ALERTA[data.error] ?? data.error);
     log(`Alerta ${id.slice(0, 8)}: ${data.state} ${JSON.stringify(data.results ?? [])}`);
+    refreshDistancia(true); // la distancia, al día para quien recibe
     $("mensaje-alerta").value = "";
     $("mensaje-cuenta").textContent = "0";
     mostrarEstado(data.state);
@@ -583,6 +589,143 @@ function pararEstados() {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshEstados();
+});
+
+// --- Distancia --------------------------------------------------------------
+// La ubicación se guarda con la RPC actualizar_ubicacion (una fila que se
+// sobrescribe) y la distancia la calcula el servidor (partner_distance): la
+// pareja nunca recibe coordenadas. En el iPhone una web no puede leer la
+// ubicación en segundo plano: solo al abrir la PWA, cada 5 min mientras está
+// visible, al enviar una alerta y con «Actualizar». Por eso se muestra la
+// antigüedad (D5: menos de 15 min actual; hasta 24 h atenuada; luego nada).
+
+const CLAVE_COMPARTIR = "distancia:compartir";
+const RECIENTE_MS = 15 * 60000;
+const MAXIMO_MS = 24 * 3600000;
+let relojDistancia = null;
+
+const comparto = () => localStorage.getItem(CLAVE_COMPARTIR) === "1";
+
+function metrosATexto(m) {
+  if (m < 1000) return `${m} m`;
+  return `${(m / 1000).toLocaleString("es-MX", { maximumFractionDigits: 1 })} km`;
+}
+
+function quienVieja(d, nombre, limite) {
+  const vieja = (iso) => !!iso && Date.now() - Date.parse(iso) > limite;
+  if (vieja(d.mine_at) && vieja(d.partner_at)) return "las dos ubicaciones";
+  if (vieja(d.mine_at)) return "tu ubicación";
+  return `la ubicación de ${nombre}`;
+}
+
+function textoDistancia(d, nombre) {
+  if (!d) return { principal: "Sin distancia", detalle: "", atenuada: true };
+  if (!comparto() || !d.mine_at) return { principal: "Activa tu ubicación para ver la distancia", detalle: "", atenuada: true };
+  if (!d.partner_at || d.distance_m == null || !d.updated_at) {
+    return { principal: `${nombre} aún no comparte su ubicación`, detalle: "", atenuada: true };
+  }
+  const edad = Date.now() - Date.parse(d.updated_at);
+  if (edad < RECIENTE_MS) {
+    return { principal: `Estamos a ${metrosATexto(d.distance_m)}`, detalle: `Actualizada ${haceCuanto(d.updated_at)}`, atenuada: false };
+  }
+  if (edad < MAXIMO_MS) {
+    return {
+      principal: `A unos ${metrosATexto(d.distance_m)} · ${haceCuanto(d.updated_at)}`,
+      detalle: `Dato viejo: ${quienVieja(d, nombre, RECIENTE_MS)} (${horaCorta(d.updated_at)})`,
+      atenuada: true,
+    };
+  }
+  return { principal: "Ubicación no actualizada", detalle: `Hace más de 24 h: ${quienVieja(d, nombre, MAXIMO_MS)}`, atenuada: true };
+}
+
+function posicionActual() {
+  return new Promise((ok, mal) =>
+    navigator.geolocation.getCurrentPosition(ok, mal, { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }));
+}
+
+async function tomarUbicacion() {
+  if (!("geolocation" in navigator)) throw new Error("Este navegador no da la ubicación");
+  const pos = await posicionActual();
+  const c = pos.coords;
+  if (c.accuracy > 2000) return log("Ubicación demasiado imprecisa; no se envía");
+  const { error } = await supabase.rpc("actualizar_ubicacion", { p_lat: c.latitude, p_lon: c.longitude, p_precision: c.accuracy });
+  if (error) throw new Error(`No se pudo guardar tu ubicación: ${error.message}`);
+}
+
+function errorUbicacion(e) {
+  // GeolocationPositionError: 1 = permiso denegado
+  if (e?.code === 1) {
+    return "Permiso de ubicación denegado. Actívalo en Ajustes → Privacidad y seguridad → Localización → Sitios web de Safari.";
+  }
+  return e?.message ?? String(e);
+}
+
+async function refreshDistancia(tomar) {
+  if (!pareja) return;
+  $("compartir-ubicacion").checked = comparto();
+  $("b-actualizar-ubicacion").hidden = !comparto();
+  if (comparto() && tomar) {
+    try { await tomarUbicacion(); } catch (e) { log(errorUbicacion(e)); }
+  }
+  const { data, error } = await supabase.rpc("partner_distance");
+  if (error) return log(`Error al leer la distancia: ${error.message}`);
+  const t = textoDistancia(data?.[0] ?? null, $("nombre-pareja").textContent || "tu pareja");
+  $("distancia-principal").textContent = t.principal;
+  $("distancia-principal").classList.toggle("atenuada", t.atenuada);
+  $("distancia-detalle").textContent = t.detalle;
+  $("distancia-detalle").hidden = !t.detalle;
+}
+
+async function dejarDeCompartir(silencioso) {
+  if (!comparto()) return;
+  localStorage.setItem(CLAVE_COMPARTIR, "0");
+  const { error } = await supabase.rpc("apagar_ubicacion");
+  if (error) log(`No se pudo borrar tu ubicación del servidor: ${error.message}`);
+  else if (!silencioso) log("Dejaste de compartir tu ubicación. Se borró del servidor.");
+}
+
+$("compartir-ubicacion").addEventListener("change", async (e) => {
+  const input = e.target;
+  input.disabled = true;
+  try {
+    if (input.checked) {
+      localStorage.setItem(CLAVE_COMPARTIR, "1");
+      try {
+        await tomarUbicacion();
+        log("Compartiendo tu ubicación (solo con la app abierta)");
+      } catch (err) {
+        localStorage.setItem(CLAVE_COMPARTIR, "0");
+        log(errorUbicacion(err));
+      }
+    } else {
+      await dejarDeCompartir(false);
+    }
+    await refreshDistancia(false);
+  } finally {
+    input.disabled = false;
+  }
+});
+
+$("b-actualizar-ubicacion").addEventListener("click", async () => {
+  $("b-actualizar-ubicacion").disabled = true;
+  try { await refreshDistancia(true); } finally { $("b-actualizar-ubicacion").disabled = false; }
+});
+
+function iniciarDistancia() {
+  refreshDistancia(true);
+  if (relojDistancia) return;
+  relojDistancia = setInterval(() => {
+    if (document.visibilityState === "visible") refreshDistancia(true);
+  }, 5 * 60000);
+}
+
+function pararDistancia() {
+  clearInterval(relojDistancia);
+  relojDistancia = null;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshDistancia(true);
 });
 
 init().catch((e) => log(`Error al iniciar: ${e.message ?? e}`));

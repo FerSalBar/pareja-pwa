@@ -39,6 +39,9 @@
     .chip.activo { background: #5b4bdb; color: #fff; font-weight: 600; }
     .chip .x { margin-left: 6px; opacity: .6; }
     .estado-grande { font-size: 1.3rem; font-weight: 600; margin: 4px 0; }
+    .atenuada { opacity: .6; }
+    .fila-check { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+    .fila-check input { width: auto; margin: 0; }
     .fila-nueva { display: flex; gap: 6px; }
     .fila-nueva input:first-child { width: 5em; flex: none; }
     [hidden] { display: none !important; }
@@ -101,6 +104,15 @@
     <p class="estado-grande" id="estado-pareja-resumen" hidden></p>
     <p id="estado-pareja-texto" hidden></p>
     <p class="hint" id="estado-pareja-detalle">Sin estado</p>
+  </section>
+
+  <section id="sec-distancia" hidden>
+    <h2>Distancia</h2>
+    <p class="estado-grande" id="distancia-principal">…</p>
+    <p class="hint" id="distancia-detalle" hidden></p>
+    <label class="fila-check"><input type="checkbox" id="compartir-ubicacion"> Compartir mi ubicación</label>
+    <button class="sec" id="b-actualizar-ubicacion" hidden>Actualizar</button>
+    <p class="hint">Tu pareja solo ve la distancia, nunca dónde estás. En el iPhone tu ubicación se actualiza solo con la app abierta.</p>
   </section>
 
   <section id="sec-mi-estado" hidden>
