@@ -8,213 +8,290 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pareja">
-  <meta name="theme-color" content="#1f1d2b">
-  <style>
-    :root { color-scheme: light dark; font-family: -apple-system, system-ui, sans-serif; }
-    body { margin: 0; padding: max(16px, env(safe-area-inset-top)) 16px 32px; max-width: 520px; margin-inline: auto; }
-    h1 { font-size: 1.3rem; }
-    section { border: 1px solid #8884; border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
-    h2 { font-size: 1rem; margin: 0 0 8px; }
-    input, button { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; margin: 4px 0; border-radius: 8px; }
-    input { border: 1px solid #8886; }
-    button { border: 0; background: #5b4bdb; color: #fff; }
-    button.sec { background: #8883; color: inherit; }
-    button:disabled { opacity: .5; }
-    dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: .9rem; }
-    dt { opacity: .7; }
-    dd { margin: 0; }
-    #log { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
-    .hint { font-size: .85rem; opacity: .75; }
-    .codigo { font: 600 2rem ui-monospace, monospace; letter-spacing: .2em; text-align: center; margin: 4px 0; user-select: all; -webkit-user-select: all; }
-    select, textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; margin: 4px 0; border-radius: 8px; border: 1px solid #8886; }
-    textarea { resize: vertical; min-height: 3.5em; }
-    #sec-recibida { border: 2px solid #5b4bdb; }
-    #sec-recibida.emergencia { border-color: #c62828; }
-    #b-estoy-aqui { font-weight: 700; padding: 14px; }
-    .fila { border-top: 1px solid #8883; padding: 6px 0; font-size: .9rem; }
-    .fila:first-child { border-top: 0; }
-    .fila .meta { opacity: .7; font-size: .85rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-    .chip { width: auto; padding: 6px 12px; border-radius: 999px; background: #8883; color: inherit; margin: 0; font-size: .9rem; }
-    .chip.activo { background: #5b4bdb; color: #fff; font-weight: 600; }
-    .chip .x { margin-left: 6px; opacity: .6; }
-    .estado-grande { font-size: 1.3rem; font-weight: 600; margin: 4px 0; }
-    .atenuada { opacity: .6; }
-    .fila-check { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
-    .fila-check input { width: auto; margin: 0; }
-    .fila-nueva { display: flex; gap: 6px; }
-    .fila-nueva input:first-child { width: 5em; flex: none; }
-    .rejilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
-    .rejilla button { position: relative; padding: 0; margin: 0; aspect-ratio: 1; background: #8883; overflow: hidden; border-radius: 6px; }
-    .rejilla img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .rejilla .marca { position: absolute; left: 4px; bottom: 4px; font-size: 11px; color: #fff; background: #0009; border-radius: 6px; padding: 0 4px; }
-    #foto-previa { width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; }
-    #visor { border: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #000; color: #fff; }
-    #visor[open] { display: flex; flex-direction: column; }
-    #visor img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
-    #visor .pie { padding: 10px 16px max(16px, env(safe-area-inset-bottom)); }
-    #visor .acciones { display: flex; gap: 8px; }
-    [hidden] { display: none !important; }
-  </style>
+  <meta name="theme-color" content="#FFF5F3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#231A1C" media="(prefers-color-scheme: dark)">
+  <script>
+    // Tema antes del primer pintado: «sistema» no pone atributo y manda prefers-color-scheme.
+    try {
+      var p = localStorage.getItem("tema:preferencia");
+      if (p === "claro" || p === "oscuro") document.documentElement.dataset.tema = p;
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
-  <h1>Pareja</h1>
-
-  <section>
-    <h2>Estado</h2>
-    <dl>
-      <dt>Instalada</dt><dd id="st-standalone">…</dd>
-      <dt>Push disponible</dt><dd id="st-push">…</dd>
-      <dt>Permiso</dt><dd id="st-perm">…</dd>
-      <dt>Sesión</dt><dd id="st-user">…</dd>
-      <dt>Suscrita</dt><dd id="st-sub">…</dd>
-    </dl>
-    <p class="hint" id="hint-install" hidden>En iPhone: botón Compartir → «Añadir a pantalla de inicio» y abre la app desde el icono. Sin eso Safari no ofrece push.</p>
+  <!-- Pantallas fuera de las pestañas -->
+  <section class="pantalla centrada" id="v-cargando">
+    <h1>Pareja</h1>
+    <p class="hint" id="cargando-texto" role="status">Cargando…</p>
+    <p class="error" id="cargando-error" role="alert" hidden></p>
+    <button type="button" class="sec" id="b-reintentar" hidden>Reintentar</button>
   </section>
 
-  <section id="sec-auth">
-    <h2>Cuenta</h2>
+  <section class="pantalla centrada" id="v-acceso" hidden>
+    <h1>Pareja</h1>
+    <p class="hint">Entra o crea tu cuenta.</p>
     <form id="f-auth">
-      <input id="email" type="email" autocomplete="email" placeholder="Correo" required>
-      <input id="password" type="password" autocomplete="current-password" placeholder="Contraseña (mín. 8)" minlength="8" required>
-      <button type="submit" id="b-login">Entrar</button>
-      <button type="button" class="sec" id="b-signup">Crear cuenta</button>
+      <input id="email" type="email" autocomplete="email" placeholder="Correo" aria-label="Correo" required>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Contraseña (mín. 8)" aria-label="Contraseña" minlength="8" required>
+      <p class="error" id="aviso-acceso" role="status" hidden></p>
+      <button type="submit" class="principal" id="b-login">Entrar</button>
+      <button type="button" class="sec principal" id="b-signup">Crear cuenta</button>
     </form>
   </section>
 
-  <section id="sec-push" hidden>
-    <h2>Notificaciones</h2>
-    <button id="b-subscribe">Activar notificaciones</button>
+  <section class="pantalla centrada" id="v-instalar" hidden>
+    <h1>Instala la app</h1>
+    <ol class="pasos-instalar">
+      <li id="paso-instalar">
+        <span class="num" aria-hidden="true">1</span>
+        <span id="hint-install">Compartir → «Añadir a pantalla de inicio». Abre la app desde el icono: sin eso Safari no ofrece avisos.</span>
+      </li>
+      <li>
+        <span class="num" aria-hidden="true">2</span>
+        <span>Activar avisos, para enterarte al instante de las alertas de tu pareja.</span>
+      </li>
+    </ol>
+    <section id="sec-push" hidden>
+      <button class="principal" id="b-subscribe">Activar avisos</button>
+      <p class="hint" id="aviso-bloqueadas" hidden>Bloqueadas: actívalas en Ajustes del iPhone</p>
+    </section>
+    <button class="sec" id="b-logout-instalar">Cerrar sesión</button>
+    <p class="hint" id="p-sin-instalar" hidden><a href="#inicio" id="a-sin-instalar">Continuar sin instalar</a></p>
   </section>
 
-  <section id="sec-vincular" hidden>
-    <h2>Vincular con tu pareja</h2>
-    <p class="hint">Uno de los dos genera un código y el otro lo escribe. Vale 24 horas y una sola vez.</p>
-    <div id="codigo-box" hidden>
-      <p class="hint">Dale este código a tu pareja:</p>
-      <p id="codigo" class="codigo"></p>
-      <p class="hint">Esperando a que lo canjee…</p>
+  <section class="pantalla centrada" id="v-vincular" hidden>
+    <section id="sec-vincular" hidden>
+      <h1>Vincúlate con tu pareja</h1>
+      <p class="hint">Uno de los dos genera un código y el otro lo escribe. Vale 24 horas y una sola vez.</p>
+      <div class="tarjeta codigo-tarjeta" id="codigo-box" hidden>
+        <p class="hint">Tu código</p>
+        <p id="codigo" class="codigo"></p>
+        <p class="hint">caduca en 24 h</p>
+        <p class="hint">Esperando a que lo escriba…</p>
+      </div>
+      <button class="principal" id="b-generar">Generar código</button>
+      <p class="hint separador">— o —</p>
+      <form id="f-canjear">
+        <label class="hint" for="codigo-ajeno">Escribe su código</label>
+        <input id="codigo-ajeno" autocomplete="off" autocapitalize="characters" maxlength="10" placeholder="ABCD 2345" required>
+        <p class="error" id="aviso-vincular" role="status" hidden></p>
+        <button type="submit" class="principal">Vincular</button>
+      </form>
+    </section>
+    <button class="sec" id="b-logout-vincular">Cerrar sesión</button>
+  </section>
+
+  <main id="app" hidden>
+    <section class="vista" data-vista="inicio">
+      <!-- Orden de la spec §6.1: alerta recibida, pareja, tres botones, mi estado y la franja del seguimiento -->
+      <section class="tarjeta-recibida" id="sec-recibida" role="alert" hidden>
+        <h2 id="recibida-titulo">Alerta</h2>
+        <p id="recibida-mensaje" hidden></p>
+        <p class="pequeno" id="recibida-hora"></p>
+        <button class="sec" id="b-estoy-aqui">ESTOY AQUÍ</button>
+      </section>
+      <section class="tarjeta" id="sec-estado-pareja" hidden>
+        <h2 id="estado-nombre">tu pareja</h2>
+        <p class="emojis-estado" id="estado-pareja-emojis" aria-hidden="true" hidden></p>
+        <p id="estado-pareja-resumen" hidden></p>
+        <p id="estado-pareja-texto" hidden></p>
+        <p class="hint" id="estado-pareja-detalle"></p>
+        <div class="linea-distancia" id="pareja-distancia" hidden>
+          <p id="distancia-principal"></p>
+          <p class="hint" id="distancia-detalle" hidden></p>
+        </div>
+      </section>
+      <div class="acciones-inicio" id="sec-acciones" hidden>
+        <button type="button" class="accion primaria" id="b-abrir-alerta"><span class="ico" aria-hidden="true">🔔</span><span>Alerta</span></button>
+        <button type="button" class="accion" id="b-ir-fotos"><span class="ico" aria-hidden="true">📷</span><span>Foto</span></button>
+        <button type="button" class="accion" id="b-abrir-estado"><span class="ico" aria-hidden="true">✏️</span><span>Mi estado</span></button>
+      </div>
+      <div class="tarjeta-mi-estado" id="sec-mi-estado" hidden>
+        <button type="button" class="mi-estado-abrir" id="b-mi-estado">
+          <span class="hint" id="mi-estado-cabecera">Mi estado</span>
+          <span id="mi-estado-linea">Sin estado · toca para poner uno</span>
+        </button>
+        <button type="button" class="sec" id="b-quitar-estado" hidden>Quitar</button>
+      </div>
+      <button type="button" class="franja" id="franja-seguimiento" hidden>
+        <span id="franja-texto">🔔 Tu alerta: Enviada</span><span class="ver">Ver</span>
+      </button>
+      <p class="aviso" id="aviso-inicio" role="status" hidden></p>
+    </section>
+
+    <section class="vista" data-vista="fotos" hidden>
+      <h1>Fotos</h1>
+      <div id="sec-fotos" hidden>
+        <div class="segmentado" id="seg-fotos" role="group" aria-label="Qué fotos ver">
+          <button type="button" class="chip activo" data-seccion="album">Álbum</button>
+          <button type="button" class="chip" data-seccion="efimera">Hoy (24 h)</button>
+        </div>
+        <button type="button" class="principal" id="b-mandar-foto">📷 Mandar foto</button>
+        <p class="hint vacio" id="fotos-vacio">Aún no hay fotos</p>
+        <div class="rejilla" id="rejilla-fotos"></div>
+      </div>
+    </section>
+
+    <section class="vista" data-vista="historial" hidden>
+      <h1>Historial</h1>
+      <div class="segmentado" id="seg-historial" role="group" aria-label="Filtrar alertas">
+        <button type="button" class="chip activo" data-filtro="todo">Todo</button>
+        <button type="button" class="chip" data-filtro="enviadas">Enviadas</button>
+        <button type="button" class="chip" data-filtro="recibidas">Recibidas</button>
+      </div>
+      <div class="lista-historial" id="historial"></div>
+      <p class="hint vacio" id="historial-vacio" hidden>Aún no hay alertas</p>
+    </section>
+
+    <section class="vista" data-vista="ajustes" hidden>
+      <h1>Ajustes</h1>
+      <section class="tarjeta grupo">
+        <div id="sec-distancia" hidden>
+          <label class="fila-aj" for="compartir-ubicacion">
+            <span>Compartir mi ubicación</span>
+            <input type="checkbox" class="interruptor" id="compartir-ubicacion" role="switch">
+          </label>
+          <p class="hint">Tu pareja solo ve la distancia, nunca dónde estás. En el iPhone tu ubicación se actualiza solo con la app abierta.</p>
+          <p class="error" id="aviso-ubicacion" role="status" hidden></p>
+          <button class="sec" id="b-actualizar-ubicacion" hidden>Actualizar</button>
+        </div>
+        <div class="fila-aj">
+          <span>Notificaciones</span>
+          <span class="estado-fila" id="notif-estado">…</span>
+        </div>
+        <button class="sec" id="b-activar-avisos" hidden>Activar</button>
+        <h2 class="sub">Mis actividades y emociones</h2>
+        <p class="error" id="aviso-opciones" role="status" hidden></p>
+        <div id="lista-opciones"></div>
+        <div class="fila-tema">
+          <span>Tema</span>
+          <div class="segmentado" id="chips-tema" role="group" aria-label="Tema">
+            <button class="chip" type="button" data-tema="sistema">Sistema</button>
+            <button class="chip" type="button" data-tema="claro">Claro</button>
+            <button class="chip" type="button" data-tema="oscuro">Oscuro</button>
+          </div>
+        </div>
+      </section>
+      <section class="tarjeta grupo">
+        <p class="fila-aj" id="fila-vinculada" hidden><span id="vinculada">Vinculada</span></p>
+        <p class="hint" id="ajustes-correo"></p>
+        <div id="sec-salir" hidden>
+          <button id="b-logout" class="sec">Cerrar sesión</button>
+        </div>
+        <button type="button" class="proximamente" id="b-desvincular" disabled><span>Desvincular</span><small>Próximamente</small></button>
+        <button type="button" class="proximamente" id="b-borrar-cuenta" disabled><span>Borrar mi cuenta</span><small>Próximamente</small></button>
+      </section>
+      <details class="tarjeta" id="diagnostico">
+        <summary>Diagnóstico</summary>
+        <dl>
+          <dt>Instalada</dt><dd id="st-standalone">…</dd>
+          <dt>Push disponible</dt><dd id="st-push">…</dd>
+          <dt>Permiso</dt><dd id="st-perm">…</dd>
+          <dt>Sesión</dt><dd id="st-user">…</dd>
+          <dt>Suscrita</dt><dd id="st-sub">…</dd>
+        </dl>
+        <h2>Registro</h2>
+        <div id="log"></div>
+      </details>
+    </section>
+  </main>
+
+  <!-- Hojas desde abajo: se cierran al tocar fuera, al deslizar la cabecera hacia abajo y con Escape -->
+  <dialog class="hoja" id="hoja-alerta" aria-labelledby="hoja-alerta-titulo">
+    <div class="hoja-cabecera"><div class="asa" aria-hidden="true"></div>
+      <h2 id="hoja-alerta-titulo" tabindex="-1" autofocus>Mandar alerta a <span id="nombre-pareja"></span></h2></div>
+    <div class="rejilla-tipos" id="tipos-alerta" role="radiogroup" aria-label="Tipo de alerta">
+      <button type="button" role="radio" data-tipo="atencion"><span class="ico" aria-hidden="true">👋</span><span>Atención</span></button>
+      <button type="button" role="radio" data-tipo="te_necesito"><span class="ico" aria-hidden="true">🫶</span><span>Te necesito</span></button>
+      <button type="button" role="radio" data-tipo="llamame"><span class="ico" aria-hidden="true">📞</span><span>Llámame</span></button>
+      <button type="button" role="radio" data-tipo="emergencia" class="emergencia"><span class="ico" aria-hidden="true">🚨</span><span>EMERGENCIA</span></button>
     </div>
-    <button id="b-generar">Generar código</button>
-    <form id="f-canjear">
-      <input id="codigo-ajeno" autocomplete="off" autocapitalize="characters" maxlength="10" placeholder="Código de tu pareja" required>
-      <button type="submit">Vincular</button>
-    </form>
-  </section>
+    <label class="hint" for="mensaje-alerta">Mensaje (opcional)</label>
+    <textarea id="mensaje-alerta" maxlength="280" placeholder="¿Qué pasa?"></textarea>
+    <p class="contador"><span id="mensaje-cuenta">0</span>/280</p>
+    <p class="error" id="error-alerta" role="status" hidden></p>
+    <button type="button" class="principal" id="b-alerta">Enviar</button>
+    <button type="button" class="principal peligro mantener" id="b-emergencia" aria-description="Mantén pulsado un segundo" hidden>
+      <span class="relleno" aria-hidden="true"></span><span class="etiqueta">Mantén pulsado para enviar</span>
+    </button>
+  </dialog>
 
-  <section id="sec-recibida" hidden>
-    <h2 id="recibida-titulo">Alerta</h2>
-    <p id="recibida-mensaje" hidden></p>
-    <p class="hint" id="recibida-hora"></p>
-    <button id="b-estoy-aqui">ESTOY AQUÍ</button>
-  </section>
+  <dialog class="hoja" id="hoja-seguimiento" aria-labelledby="hoja-seguimiento-titulo">
+    <div class="hoja-cabecera"><div class="asa" aria-hidden="true"></div>
+      <h2 id="hoja-seguimiento-titulo" tabindex="-1" autofocus>Tu alerta</h2></div>
+    <ol class="pasos" id="pasos-seguimiento"></ol>
+    <p class="hint">Se reintenta sola si no llega. Caduca a los 30 min.</p>
+    <button type="button" class="sec" id="b-listo-seguimiento">Listo</button>
+  </dialog>
 
-  <section id="sec-estado-pareja" hidden>
-    <h2>Estado de <span id="estado-nombre">tu pareja</span></h2>
-    <p class="estado-grande" id="estado-pareja-resumen" hidden></p>
-    <p id="estado-pareja-texto" hidden></p>
-    <p class="hint" id="estado-pareja-detalle">Sin estado</p>
-  </section>
+  <dialog class="hoja" id="hoja-estado" aria-labelledby="hoja-estado-titulo">
+    <div class="hoja-cabecera"><div class="asa" aria-hidden="true"></div>
+      <h2 id="hoja-estado-titulo" tabindex="-1" autofocus>Mi estado</h2></div>
+    <p class="hint">Actividad</p>
+    <div class="chips desplazable" id="chips-actividad"></div>
+    <div class="fila-nueva" id="nueva-actividad" hidden>
+      <input maxlength="8" placeholder="🎸" aria-label="Emoji">
+      <input maxlength="30" placeholder="Actividad nueva" aria-label="Actividad nueva">
+      <button class="chip" type="button">Guardar</button>
+    </div>
+    <p class="hint">Cómo me siento</p>
+    <div class="chips desplazable" id="chips-emocion"></div>
+    <div class="fila-nueva" id="nueva-emocion" hidden>
+      <input maxlength="8" placeholder="🫠" aria-label="Emoji">
+      <input maxlength="30" placeholder="Emoción nueva" aria-label="Emoción nueva">
+      <button class="chip" type="button">Guardar</button>
+    </div>
+    <p class="hint" id="hint-personal">Toca ✕ en una opción personalizada para borrarla (también para tu pareja).</p>
+    <label class="hint" for="texto-estado">Texto (opcional)</label>
+    <input id="texto-estado" maxlength="80" placeholder="¿Qué estás haciendo?">
+    <p class="contador"><span id="texto-estado-cuenta">0</span>/80</p>
+    <p class="hint">Duración</p>
+    <div class="chips" id="chips-duracion"></div>
+    <p class="error" id="error-estado" role="status" hidden></p>
+    <button type="button" class="principal" id="b-publicar-estado">Publicar</button>
+    <button type="button" class="sec" id="b-quitar-estado-hoja" hidden>Quitar mi estado</button>
+  </dialog>
 
-  <section id="sec-distancia" hidden>
-    <h2>Distancia</h2>
-    <p class="estado-grande" id="distancia-principal">…</p>
-    <p class="hint" id="distancia-detalle" hidden></p>
-    <label class="fila-check"><input type="checkbox" id="compartir-ubicacion"> Compartir mi ubicación</label>
-    <button class="sec" id="b-actualizar-ubicacion" hidden>Actualizar</button>
-    <p class="hint">Tu pareja solo ve la distancia, nunca dónde estás. En el iPhone tu ubicación se actualiza solo con la app abierta.</p>
-  </section>
-
-  <section id="sec-fotos" hidden>
-    <h2>Fotos</h2>
+  <dialog class="hoja" id="hoja-foto" aria-labelledby="hoja-foto-titulo">
+    <div class="hoja-cabecera"><div class="asa" aria-hidden="true"></div>
+      <h2 id="hoja-foto-titulo" tabindex="-1" autofocus>Mandar foto</h2></div>
     <input type="file" id="foto-archivo" accept="image/*" hidden>
-    <button id="b-elegir-foto">📷 Tomar o elegir foto</button>
+    <button type="button" class="principal" id="b-elegir-foto">Tomar o elegir foto</button>
     <div id="foto-nueva" hidden>
       <img id="foto-previa" alt="Foto elegida">
       <div class="chips">
         <button class="chip activo" type="button" id="foto-efimera">⏳ Efímera (24 h)</button>
         <button class="chip" type="button" id="foto-album">📒 Álbum</button>
       </div>
-      <label class="hint" for="foto-pie">Pie de foto (opcional, <span id="foto-pie-cuenta">0</span>/140)</label>
-      <input id="foto-pie" placeholder="Mira esto…">
-      <button id="b-enviar-foto">Enviar</button>
-      <button class="sec" id="b-cancelar-foto">Cambiar foto</button>
+      <label class="hint" for="foto-pie">Pie de foto (opcional) · <span id="foto-pie-cuenta">0</span>/140</label>
+      <input id="foto-pie" placeholder="Mira esto…" autocomplete="off">
+      <p class="error" id="error-foto" role="status" hidden></p>
+      <button type="button" class="principal" id="b-enviar-foto">Enviar</button>
+      <button type="button" class="sec principal" id="b-cancelar-foto">Cambiar foto</button>
     </div>
-    <p class="hint" id="fotos-vacio">Aún no hay fotos.</p>
-    <div class="rejilla" id="rejilla-fotos"></div>
-  </section>
+  </dialog>
 
   <dialog id="visor">
     <img id="visor-img" alt="Foto">
     <div class="pie">
       <p id="visor-texto" hidden></p>
       <p class="hint" id="visor-detalle"></p>
+      <p class="error" id="visor-error" role="alert" hidden></p>
       <div class="acciones">
         <button class="sec" id="b-cerrar-visor">Cerrar</button>
-        <button id="b-borrar-foto" hidden>Borrar</button>
+        <button class="peligro" id="b-borrar-foto" hidden>Borrar</button>
       </div>
     </div>
   </dialog>
 
-  <section id="sec-mi-estado" hidden>
-    <h2>Mi estado</h2>
-    <div id="mi-estado-actual" hidden>
-      <p class="estado-grande" id="mi-estado-resumen"></p>
-      <p id="mi-estado-texto" hidden></p>
-      <p class="hint" id="mi-estado-detalle"></p>
-      <button class="sec" id="b-quitar-estado">Quitar mi estado</button>
-    </div>
-    <p class="hint">Actividad</p>
-    <div class="chips" id="chips-actividad"></div>
-    <div class="fila-nueva" id="nueva-actividad" hidden>
-      <input maxlength="8" placeholder="🎸" aria-label="Emoji">
-      <input maxlength="30" placeholder="Actividad nueva" aria-label="Nombre">
-      <button class="chip" type="button">Guardar</button>
-    </div>
-    <p class="hint">Emoción</p>
-    <div class="chips" id="chips-emocion"></div>
-    <div class="fila-nueva" id="nueva-emocion" hidden>
-      <input maxlength="8" placeholder="🫠" aria-label="Emoji">
-      <input maxlength="30" placeholder="Emoción nueva" aria-label="Nombre">
-      <button class="chip" type="button">Guardar</button>
-    </div>
-    <p class="hint" id="hint-personal">Toca ✕ en una opción personalizada para borrarla (también para tu pareja).</p>
-    <label class="hint" for="texto-estado">Texto (opcional, <span id="texto-estado-cuenta">0</span>/80)</label>
-    <input id="texto-estado" maxlength="80" placeholder="¿Qué estás haciendo?">
-    <p class="hint">Duración</p>
-    <div class="chips" id="chips-duracion"></div>
-    <button id="b-publicar-estado">Publicar estado</button>
-  </section>
-
-  <section id="sec-alerta" hidden>
-    <h2>Pareja</h2>
-    <p>Vinculada con <strong id="nombre-pareja"></strong></p>
-    <label class="hint" for="tipo-alerta">Tipo</label>
-    <select id="tipo-alerta">
-      <option value="atencion">Atención</option>
-      <option value="te_necesito">Te necesito</option>
-      <option value="llamame">Llámame</option>
-      <option value="emergencia">EMERGENCIA</option>
-    </select>
-    <label class="hint" for="mensaje-alerta">Mensaje (opcional, <span id="mensaje-cuenta">0</span>/280)</label>
-    <textarea id="mensaje-alerta" maxlength="280" placeholder="¿Qué pasa?"></textarea>
-    <button id="b-alerta">Enviar alerta</button>
-    <p class="hint" id="estado-alerta"></p>
-  </section>
-
-  <section id="sec-historial" hidden>
-    <h2>Historial</h2>
-    <div id="historial"></div>
-  </section>
-
-  <section id="sec-salir" hidden>
-    <button id="b-logout" class="sec">Cerrar sesión</button>
-  </section>
-
-  <section>
-    <h2>Registro</h2>
-    <div id="log"></div>
-  </section>
+  <nav class="pestanas" id="pestanas" aria-label="Secciones" hidden>
+    <button type="button" data-ir="inicio"><span class="ico" aria-hidden="true">🏠</span><span>Inicio</span></button>
+    <button type="button" data-ir="fotos"><span class="ico" aria-hidden="true">📷</span><span>Fotos</span></button>
+    <button type="button" data-ir="historial"><span class="ico" aria-hidden="true">🕘</span><span>Historial</span></button>
+    <button type="button" data-ir="ajustes"><span class="ico" aria-hidden="true">⚙️</span><span>Ajustes</span></button>
+  </nav>
 
   <script type="module" src="app.js"></script>
 </body>

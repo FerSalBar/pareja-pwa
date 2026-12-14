@@ -1,0 +1,64 @@
+/* Generado por scripts/generar-tokens.mjs: no editar. */
+:root {
+  --fondo: #FFF5F3;
+  --superficie: #FFFFFF;
+  --borde: #F3D9DC;
+  --texto: #3A2621;
+  --textoSecundario: #7E5F57;
+  --primario: #BE4E72;
+  --sobrePrimario: #FFFFFF;
+  --rosaSuave: #F9DCE3;
+  --secundario: #F8E3D6;
+  --acento: #D2643F;
+  --emergencia: #D7263D;
+  --esp-1: 4px;
+  --esp-2: 8px;
+  --esp-3: 12px;
+  --esp-4: 16px;
+  --esp-5: 24px;
+  --esp-6: 32px;
+  --radio-tarjeta: 20px;
+  --radio-boton: 14px;
+  --radio-pildora: 999px;
+  --radio-hoja: 24px;
+  --letra-titulo: 24px;
+  --letra-titulo-peso: 800;
+  --letra-subtitulo: 18px;
+  --letra-subtitulo-peso: 800;
+  --letra-cuerpo: 15px;
+  --letra-cuerpo-peso: 400;
+  --letra-pequeno: 12px;
+  --letra-pequeno-peso: 400;
+  --letra-emoji: 40px;
+  --tactil-min: 48px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    --fondo: #231A1C;
+    --superficie: #302326;
+    --borde: #402E33;
+    --texto: #F8ECE6;
+    --textoSecundario: #BFA59C;
+    --primario: #EE93A8;
+    --sobrePrimario: #2A1418;
+    --rosaSuave: #4A2D35;
+    --secundario: #4A3328;
+    --acento: #E8825E;
+    --emergencia: #FF5A6E;
+  }
+}
+
+:root[data-tema="oscuro"] {
+  --fondo: #231A1C;
+  --superficie: #302326;
+  --borde: #402E33;
+  --texto: #F8ECE6;
+  --textoSecundario: #BFA59C;
+  --primario: #EE93A8;
+  --sobrePrimario: #2A1418;
+  --rosaSuave: #4A2D35;
+  --secundario: #4A3328;
+  --acento: #E8825E;
+  --emergencia: #FF5A6E;
+}
